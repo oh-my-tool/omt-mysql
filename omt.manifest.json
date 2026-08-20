@@ -1,0 +1,55 @@
+{
+  "id": "mysql",
+  "name": "MySQL",
+  "version": "0.1.0",
+  "sdkVersion": "^0.1.0",
+  "description": "Query and inspect MySQL databases",
+  "keywords": ["mysql", "sql", "database", "数据库", "查数据", "表结构"],
+  "tools": [
+    {
+      "name": "mysql.query",
+      "description": "Execute a read-only SQL query against MySQL",
+      "keywords": ["query", "select", "查询", "查数据库", "select 查询"],
+      "risk": "read",
+      "inputSchema": {
+        "type": "object",
+        "required": ["connection", "sql"],
+        "properties": {
+          "connection": { "type": "string", "description": "Configured MySQL connection name" },
+          "sql": { "type": "string" },
+          "params": { "type": "array" },
+          "maxRows": { "type": "integer", "default": 100, "maximum": 1000 },
+          "timeoutMs": { "type": "integer", "default": 5000, "maximum": 30000 }
+        }
+      }
+    },
+    {
+      "name": "mysql.schema",
+      "description": "Inspect tables and columns of a MySQL connection",
+      "keywords": ["schema", "table", "column", "表结构", "列", "字段"],
+      "risk": "read",
+      "inputSchema": {
+        "type": "object",
+        "required": ["connection"],
+        "properties": {
+          "connection": { "type": "string" },
+          "table": { "type": "string", "description": "Optional table name filter" }
+        }
+      }
+    },
+    {
+      "name": "mysql.explain",
+      "description": "Explain SQL execution plan for a read-only query",
+      "keywords": ["explain", "plan", "执行计划", "慢查询", "索引"],
+      "risk": "read",
+      "inputSchema": {
+        "type": "object",
+        "required": ["connection", "sql"],
+        "properties": {
+          "connection": { "type": "string" },
+          "sql": { "type": "string" }
+        }
+      }
+    }
+  ]
+}

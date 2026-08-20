@@ -1,0 +1,22 @@
+{
+  "name": "@oh-my-tool/mysql",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "MySQL extension for Oh My Tool (read-only query / schema / explain)",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": ["src", "omt.manifest.json"],
+  "dependencies": {
+    "@oh-my-tool/sdk": "^0.1.0"
+  },
+  "omt": {
+    "apiVersion": "1",
+    "manifest": "./omt.manifest.json",
+    "entry": "./src/index.ts"
+  },
+  "scripts": {
+    "test": "bun test"
+  },
+  "license": "MIT"
+}
