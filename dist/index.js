@@ -1,5 +1,5 @@
 // @bun
-// ../oh-my-tool/packages/sdk/src/index.ts
+// node_modules/@oh-my-tool/sdk/src/index.ts
 function defineExtension(ext) {
   return ext;
 }
