@@ -4,8 +4,8 @@
 
 - 只读：`mysql.query` / `mysql.schema` / `mysql.explain`
 - 契约：`omt.manifest.json` 声明 `sdkVersion`，Core 安装/发现时做 SDK 版本兼容校验。
-- 依赖：`@oh-my-tool/sdk`。独立开发时先 `bun link`（或从 npm 安装该版本）。
-- 测试：`bun test`（handler 逻辑，注入 mock client）。
+- 依赖：`@oh-my-tool/sdk`；发布包会将运行时 bundle 自包含，无需在 Core 的扩展目录中额外安装 SDK。
+- 测试：`npm test`（handler 逻辑，注入 mock client）。
 
 ## 配置
 
@@ -33,15 +33,27 @@ tls = true
 ## 本地联调
 
 ```sh
-# 在 oh-my-tool 仓库的 packages/sdk 下
-bun link
-# 在本仓库
-bun link @oh-my-tool/sdk  # 建立本地链接，无需 bun install
-bun test
+npm install
+npm test
 ```
 
 ## 安装进 Core
 
 ```sh
-ohmytool extension install <本仓库路径>
+npm install @oh-my-tool/mysql
+ohmytool extension install ./node_modules/@oh-my-tool/mysql
+```
+
+## 发布
+
+发布由 GitHub Actions 的 npm Trusted Publisher 完成。创建并推送与 `package.json`、`omt.manifest.json` 一致的版本 tag 即可：
+
+```sh
+npm run version:release -- 0.2.1
+npm install
+npm run check
+git add -A && git commit -m "release: v0.2.1"
+git push origin main
+git tag -a v0.2.1 -m "release: v0.2.1"
+git push origin v0.2.1
 ```

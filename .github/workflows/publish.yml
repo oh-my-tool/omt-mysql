@@ -1,0 +1,51 @@
+name: Publish package
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          registry-url: https://registry.npmjs.org
+          cache: npm
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - run: npm ci
+      - run: npm run check
+      - name: Verify tag version
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          test "$VERSION" = "$(node -p "require('./package.json').version")"
+          test "$VERSION" = "$(node -p "JSON.parse(require('node:fs').readFileSync('omt.manifest.json', 'utf8')).version")"
+      - name: Publish when needed
+        shell: bash
+        run: |
+          VERSION="${GITHUB_REF_NAME#v}"
+          PACKAGE="$(node -p "require('./package.json').name")"
+          if npm view "${PACKAGE}@${VERSION}" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
+            echo "${PACKAGE}@${VERSION} is already published"
+          else
+            if ! npm publish --access public --provenance; then
+              for _ in {1..6}; do
+                sleep 10
+                if npm view "${PACKAGE}@${VERSION}" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
+                  echo "${PACKAGE}@${VERSION} was published concurrently"
+                  exit 0
+                fi
+              done
+              exit 1
+            fi
+            echo "${PACKAGE}@${VERSION} published"
+          fi

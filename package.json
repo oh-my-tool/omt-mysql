@@ -1,22 +1,42 @@
 {
   "name": "@oh-my-tool/mysql",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "MySQL extension for Oh My Tool (read-only query / schema / explain)",
-  "exports": {
-    ".": "./src/index.ts"
+  "keywords": ["oh-my-tool", "mysql", "database", "agent", "extension"],
+  "homepage": "https://github.com/oh-my-tool/omt-mysql#readme",
+  "bugs": {
+    "url": "https://github.com/oh-my-tool/omt-mysql/issues"
   },
-  "files": ["src", "omt.manifest.json"],
-  "dependencies": {
-    "@oh-my-tool/sdk": "^0.1.0"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oh-my-tool/omt-mysql.git"
+  },
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "files": ["dist", "src", "omt.manifest.json"],
+  "devDependencies": {
+    "@oh-my-tool/sdk": "0.2.0"
   },
   "omt": {
     "apiVersion": "1",
     "manifest": "./omt.manifest.json",
-    "entry": "./src/index.ts"
+    "entry": "./dist/index.js"
   },
   "scripts": {
-    "test": "bun test"
+    "build": "bun build ./src/index.ts --outdir ./dist --target bun --format esm --bundle",
+    "test": "bun test",
+    "check": "npm run build && npm test && npm pack --dry-run",
+    "prepack": "npm run build",
+    "version:release": "node scripts/set-release-version.mjs"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "engines": {
+    "bun": ">=1.4.0"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "packageManager": "npm@11.9.0"
 }
