@@ -1,7 +1,7 @@
 {
   "id": "mysql",
   "name": "MySQL",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "sdkVersion": "^0.1.0",
   "description": "Query and inspect MySQL databases",
   "keywords": [

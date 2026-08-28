@@ -12,7 +12,7 @@ export async function executeReadOnly(
   const secretName = String(conn.secret ?? "");
   const password = await ctx.secrets.get(secretName);
   if (!password) {
-    throw new ToolError("SECRET_MISSING", `no secret found for '${secretName}'`);
+    throw new ToolError("SECRET_MISSING", "configured MySQL secret is missing");
   }
   const client = await getClientFactory()({ ...conn, timeoutMs: options.timeoutMs ?? 5000 } as any, password);
   const timeoutMs = options.timeoutMs ?? 5000;

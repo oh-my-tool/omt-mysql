@@ -77,7 +77,7 @@ function assertReadOnly(sql) {
     throw new ToolError("READ_ONLY_VIOLATION", "only a single read-only statement is allowed");
   }
   const cleaned = stripLiteralsAndComments(sql);
-  if (!/^(select|with|show|explain|describe|desc)\b/i.test(cleaned.trim()) || FORBIDDEN.test(cleaned) || /\bfor\s+update\b|\block\s+in\s+share\s+mode\b|\binto\s+(out|dump)file\b|\bload_file\s*\(/i.test(cleaned)) {
+  if (!/^(select|with|show|explain|describe|desc)\b/i.test(cleaned.trim()) || FORBIDDEN.test(cleaned) || /\/\*[!+]/.test(sql) || /\bfor\s+update\b|\block\s+in\s+share\s+mode\b|\binto\s+(out|dump)file\b|\bload_file\s*\(/i.test(cleaned)) {
     throw new ToolError("READ_ONLY_VIOLATION", "sql is not read-only");
   }
 }
@@ -132,7 +132,7 @@ async function executeReadOnly(ctx, sql, params = [], options = {}) {
   const secretName = String(conn.secret ?? "");
   const password = await ctx.secrets.get(secretName);
   if (!password) {
-    throw new ToolError("SECRET_MISSING", `no secret found for '${secretName}'`);
+    throw new ToolError("SECRET_MISSING", "configured MySQL secret is missing");
   }
   const client = await getClientFactory()({ ...conn, timeoutMs: options.timeoutMs ?? 5000 }, password);
   const timeoutMs = options.timeoutMs ?? 5000;

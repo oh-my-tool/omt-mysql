@@ -34,6 +34,10 @@ describe("assertReadOnly", () => {
   test("allows SELECT", () => expect(() => assertReadOnly("SELECT 1")).not.toThrow());
   test("rejects DELETE", () => expect(() => assertReadOnly("DELETE FROM t")).toThrow(ToolError));
   test("rejects multiple statements", () => expect(() => assertReadOnly("SELECT 1; DROP TABLE t")).toThrow(ToolError));
+  test("rejects executable and optimizer comments", () => {
+    expect(() => assertReadOnly("SELECT /*!50000 INTO OUTFILE '/tmp/x' */ 1")).toThrow(ToolError);
+    expect(() => assertReadOnly("SELECT /*+ SET_VAR(max_execution_time=1) */ 1")).toThrow(ToolError);
+  });
 });
 
 describe("query result conversion", () => {
@@ -149,7 +153,8 @@ describe("mysql.query", () => {
   test("throws SECRET_MISSING when no secret is configured", async () => {
     const c = ctx();
     c.config = { ...(c.config as any), secret: "mysql:nope" };
-    await expect(query(c, { connection: "iot-test", sql: "SELECT 1" })).rejects.toMatchObject({ code: "SECRET_MISSING" });
+    await expect(query(c, { connection: "iot-test", sql: "SELECT 1" })).rejects.toMatchObject({ code: "SECRET_MISSING", message: "configured MySQL secret is missing" });
+    await expect(query(c, { connection: "iot-test", sql: "SELECT 1" })).rejects.not.toThrow("mysql:nope");
   });
 
   test("does not return the password in the result", async () => {

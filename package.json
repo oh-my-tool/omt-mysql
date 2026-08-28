@@ -1,6 +1,6 @@
 {
   "name": "@oh-my-tool/mysql",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "type": "module",
   "description": "MySQL extension for Oh My Tool (read-only query / schema / explain)",
   "keywords": [
