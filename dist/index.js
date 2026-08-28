@@ -77,7 +77,7 @@ function assertReadOnly(sql) {
     throw new ToolError("READ_ONLY_VIOLATION", "only a single read-only statement is allowed");
   }
   const cleaned = stripLiteralsAndComments(sql);
-  if (FORBIDDEN.test(cleaned)) {
+  if (!/^(select|with|show|explain|describe|desc)\b/i.test(cleaned.trim()) || FORBIDDEN.test(cleaned) || /\bfor\s+update\b|\block\s+in\s+share\s+mode\b|\binto\s+(out|dump)file\b|\bload_file\s*\(/i.test(cleaned)) {
     throw new ToolError("READ_ONLY_VIOLATION", "sql is not read-only");
   }
 }
@@ -86,6 +86,18 @@ function assertReadOnly(sql) {
 var factory = bunClientFactory;
 function getClientFactory() {
   return factory;
+}
+function toQueryResult(rawRows) {
+  const first = rawRows[0];
+  if (!isRecord(first)) {
+    return { rows: rawRows.map((row) => Array.isArray(row) ? row : [row]), columns: [] };
+  }
+  const columns = Object.keys(first);
+  const rows = rawRows.map((row) => {
+    const record = isRecord(row) ? row : {};
+    return columns.map((column) => record[column] ?? null);
+  });
+  return { rows, columns };
 }
 async function bunClientFactory(config, password) {
   const db = new Bun.SQL({
@@ -96,32 +108,43 @@ async function bunClientFactory(config, password) {
     username: config.username,
     password,
     max: 2,
-    connectionTimeout: 5,
+    connectionTimeout: Math.max(1, (config.timeoutMs ?? 5000) / 1000),
     tls: config.tls ? true : undefined
   });
   return {
-    async query(sql, params) {
-      const values = await db.unsafe(sql, ...params).values();
-      return { rows: values, columns: [] };
+    async query(sql, params, options = {}) {
+      const boundedSql = addSelectLimit(sql, options.maxRows);
+      const rawRows = await db.unsafe(boundedSql, ...params);
+      return toQueryResult(rawRows);
     },
     async close() {
       await db.close();
     }
   };
 }
+function isRecord(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
 
 // src/execute.ts
-async function executeReadOnly(ctx, sql, params = []) {
+async function executeReadOnly(ctx, sql, params = [], options = {}) {
   const conn = ctx.config;
   const secretName = String(conn.secret ?? "");
   const password = await ctx.secrets.get(secretName);
   if (!password) {
     throw new ToolError("SECRET_MISSING", `no secret found for '${secretName}'`);
   }
-  const client = await getClientFactory()(conn, password);
+  const client = await getClientFactory()({ ...conn, timeoutMs: options.timeoutMs ?? 5000 }, password);
+  const timeoutMs = options.timeoutMs ?? 5000;
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new ToolError("TIMEOUT", `mysql query timeout after ${timeoutMs}ms`)), timeoutMs);
+  });
   try {
-    return await client.query(sql, params);
+    return await Promise.race([client.query(sql, params, options), timeout]);
   } finally {
+    if (timer)
+      clearTimeout(timer);
     await client.close();
   }
 }
@@ -129,34 +152,71 @@ async function executeReadOnly(ctx, sql, params = []) {
 // src/query.ts
 async function query(ctx, input) {
   assertReadOnly(input.sql);
-  const { rows, columns } = await executeReadOnly(ctx, input.sql, input.params ?? []);
+  const maxRows = input.maxRows ?? 100;
+  const timeoutMs = input.timeoutMs ?? 5000;
+  const { rows, columns } = await executeReadOnly(ctx, input.sql, input.params ?? [], { maxRows, timeoutMs });
+  const truncated = rows.length > maxRows;
   return {
-    data: { rows, columns },
-    meta: { returnedRows: rows.length, connection: input.connection }
+    data: { rows: rows.slice(0, maxRows), columns, truncated },
+    meta: { returnedRows: Math.min(rows.length, maxRows), connection: input.connection, maxRows, timeoutMs }
   };
 }
 
 // src/schema.ts
 async function schema(ctx, input) {
   const sql = input.table ? `SHOW COLUMNS FROM ${quoteIdent(input.table)}` : "SHOW TABLES";
-  const { rows, columns } = await executeReadOnly(ctx, sql);
+  const maxRows = input.maxRows ?? 100;
+  const timeoutMs = input.timeoutMs ?? 5000;
+  const result = await executeReadOnly(ctx, sql, [], { maxRows, timeoutMs });
+  const rows = result.rows.slice(0, maxRows);
   return {
-    data: { rows, columns },
-    meta: { connection: input.connection, table: input.table }
+    data: { rows, columns: result.columns, truncated: result.rows.length > maxRows },
+    meta: { connection: input.connection, table: input.table, returnedRows: rows.length, maxRows, timeoutMs }
   };
 }
 function quoteIdent(name) {
-  return name.includes("`") ? name : `\`${name}\``;
+  if (name.trim().length === 0 || name.includes("\x00"))
+    throw new ToolError("INVALID_INPUT", "table must be a non-empty identifier");
+  return `\`${name.replace(/`/g, "``")}\``;
 }
 
 // src/explain.ts
 async function explain(ctx, input) {
   assertReadOnly(input.sql);
-  const { rows, columns } = await executeReadOnly(ctx, `EXPLAIN ${input.sql}`);
+  const maxRows = input.maxRows ?? 100;
+  const timeoutMs = input.timeoutMs ?? 5000;
+  const result = await executeReadOnly(ctx, `EXPLAIN ${input.sql}`, [], { maxRows, timeoutMs });
+  const rows = result.rows.slice(0, maxRows);
   return {
-    data: { rows, columns },
-    meta: { connection: input.connection }
+    data: { rows, columns: result.columns, truncated: result.rows.length > maxRows },
+    meta: { connection: input.connection, returnedRows: rows.length, maxRows, timeoutMs }
   };
+}
+
+// src/instances.ts
+async function instances(ctx, _input) {
+  const connections = ctx.config.connections ?? {};
+  const listed = Object.entries(connections).sort(([a], [b]) => a.localeCompare(b)).map(([name, config]) => ({
+    name,
+    environment: String(config.environment ?? ""),
+    host: String(config.host ?? ""),
+    port: toPort(config.port),
+    database: String(config.database ?? ""),
+    username: String(config.username ?? ""),
+    ...config.tls === undefined ? {} : { tls: Boolean(config.tls) },
+    secretConfigured: config.secretConfigured === undefined ? typeof config.secret === "string" && config.secret.length > 0 : Boolean(config.secretConfigured)
+  }));
+  return { data: { instances: listed, count: listed.length }, meta: { extension: "mysql" } };
+}
+function toPort(value) {
+  return typeof value === "number" ? value : Number(value ?? 0);
+}
+
+// src/ping.ts
+async function ping(ctx, input) {
+  const timeoutMs = input.timeoutMs ?? 5000;
+  await executeReadOnly(ctx, "SELECT 1", [], { maxRows: 1, timeoutMs });
+  return { data: { pong: true }, meta: { connection: input.connection, timeoutMs } };
 }
 
 // src/index.ts
@@ -164,7 +224,9 @@ var src_default = defineExtension({
   handlers: {
     "mysql.query": query,
     "mysql.schema": schema,
-    "mysql.explain": explain
+    "mysql.explain": explain,
+    "mysql.instances": instances,
+    "mysql.ping": ping
   }
 });
 export {

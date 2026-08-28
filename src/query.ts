@@ -12,9 +12,12 @@ export interface MysqlQueryInput {
 
 export async function query(ctx: ToolContext, input: MysqlQueryInput): Promise<ToolResult> {
   assertReadOnly(input.sql);
-  const { rows, columns } = await executeReadOnly(ctx, input.sql, input.params ?? []);
+  const maxRows = input.maxRows ?? 100;
+  const timeoutMs = input.timeoutMs ?? 5000;
+  const { rows, columns } = await executeReadOnly(ctx, input.sql, input.params ?? [], { maxRows, timeoutMs });
+  const truncated = rows.length > maxRows;
   return {
-    data: { rows, columns },
-    meta: { returnedRows: rows.length, connection: input.connection },
+    data: { rows: rows.slice(0, maxRows), columns, truncated },
+    meta: { returnedRows: Math.min(rows.length, maxRows), connection: input.connection, maxRows, timeoutMs },
   };
 }

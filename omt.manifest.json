@@ -1,53 +1,178 @@
 {
   "id": "mysql",
   "name": "MySQL",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "sdkVersion": "^0.1.0",
   "description": "Query and inspect MySQL databases",
-  "keywords": ["mysql", "sql", "database", "数据库", "查数据", "表结构"],
+  "keywords": [
+    "mysql",
+    "sql",
+    "database",
+    "数据库",
+    "查数据",
+    "表结构"
+  ],
   "tools": [
     {
-      "name": "mysql.query",
-      "description": "Execute a read-only SQL query against MySQL",
-      "keywords": ["query", "select", "查询", "查数据库", "select 查询"],
+      "name": "mysql.instances",
+      "description": "列出已配置的 MySQL 实例（不连接 MySQL）",
+      "keywords": [
+        "instances",
+        "connections",
+        "实例",
+        "连接",
+        "配置列表"
+      ],
       "risk": "read",
       "inputSchema": {
         "type": "object",
-        "required": ["connection", "sql"],
+        "properties": {}
+      }
+    },
+    {
+      "name": "mysql.query",
+      "description": "Execute a read-only SQL query against MySQL",
+      "keywords": [
+        "query",
+        "select",
+        "查询",
+        "查数据库",
+        "select 查询"
+      ],
+      "risk": "read",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "connection",
+          "sql"
+        ],
         "properties": {
-          "connection": { "type": "string", "description": "Configured MySQL connection name" },
-          "sql": { "type": "string" },
-          "params": { "type": "array" },
-          "maxRows": { "type": "integer", "default": 100, "maximum": 1000 },
-          "timeoutMs": { "type": "integer", "default": 5000, "maximum": 30000 }
+          "connection": {
+            "type": "string",
+            "description": "Configured MySQL connection name"
+          },
+          "sql": {
+            "type": "string"
+          },
+          "params": {
+            "type": "array"
+          },
+          "maxRows": {
+            "type": "integer",
+            "default": 100,
+            "maximum": 1000
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "default": 5000,
+            "maximum": 30000
+          }
+        }
+      }
+    },
+    {
+      "name": "mysql.ping",
+      "description": "检查 MySQL 连接是否可用",
+      "keywords": [
+        "ping",
+        "连接",
+        "健康检查"
+      ],
+      "risk": "read",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "connection"
+        ],
+        "properties": {
+          "connection": {
+            "type": "string"
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "default": 5000,
+            "minimum": 1,
+            "maximum": 30000
+          }
         }
       }
     },
     {
       "name": "mysql.schema",
       "description": "Inspect tables and columns of a MySQL connection",
-      "keywords": ["schema", "table", "column", "表结构", "列", "字段"],
+      "keywords": [
+        "schema",
+        "table",
+        "column",
+        "表结构",
+        "列",
+        "字段"
+      ],
       "risk": "read",
       "inputSchema": {
         "type": "object",
-        "required": ["connection"],
+        "required": [
+          "connection"
+        ],
         "properties": {
-          "connection": { "type": "string" },
-          "table": { "type": "string", "description": "Optional table name filter" }
+          "connection": {
+            "type": "string"
+          },
+          "table": {
+            "type": "string",
+            "description": "Optional table name filter"
+          },
+          "maxRows": {
+            "type": "integer",
+            "default": 100,
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "default": 5000,
+            "minimum": 1,
+            "maximum": 30000
+          }
         }
       }
     },
     {
       "name": "mysql.explain",
       "description": "Explain SQL execution plan for a read-only query",
-      "keywords": ["explain", "plan", "执行计划", "慢查询", "索引"],
+      "keywords": [
+        "explain",
+        "plan",
+        "执行计划",
+        "慢查询",
+        "索引"
+      ],
       "risk": "read",
       "inputSchema": {
         "type": "object",
-        "required": ["connection", "sql"],
+        "required": [
+          "connection",
+          "sql"
+        ],
         "properties": {
-          "connection": { "type": "string" },
-          "sql": { "type": "string" }
+          "connection": {
+            "type": "string"
+          },
+          "sql": {
+            "type": "string"
+          },
+          "maxRows": {
+            "type": "integer",
+            "default": 100,
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "default": 5000,
+            "minimum": 1,
+            "maximum": 30000
+          }
         }
       }
     }

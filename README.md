@@ -2,7 +2,7 @@
 
 独立 MySQL 能力扩展仓库（Oh My Tool）。
 
-- 只读：`mysql.query` / `mysql.schema` / `mysql.explain`
+- 只读：`mysql.instances` / `mysql.ping` / `mysql.query` / `mysql.schema` / `mysql.explain`
 - 契约：`omt.manifest.json` 声明 `sdkVersion`，Core 安装/发现时做 SDK 版本兼容校验。
 - 依赖：`@oh-my-tool/sdk`；发布包会将运行时 bundle 自包含，无需在 Core 的扩展目录中额外安装 SDK。
 - 测试：`npm test`（handler 逻辑，注入 mock client）。
@@ -29,6 +29,22 @@ tls = true
 ```
 
 `mysql.query`、`mysql.schema` 和 `mysql.explain` 都只接受已配置的 `connection` 名称。
+
+`mysql.instances` 不需要连接名，会列出当前配置的实例（不连接 MySQL，也不显示 secret 名称）。
+
+`mysql.ping` 检查连接和认证；query、schema、explain 默认最多返回 100 行，
+可传 `maxRows`（上限 1000）和 `timeoutMs`（上限 30000）。超出限制时返回
+`truncated: true`。
+
+```sh
+ohmytool run mysql.instances
+ohmytool run mysql.instances --json
+ohmytool run mysql.ping connection=iot-test
+ohmytool run mysql.query connection=iot-test sql="SELECT id, name, age FROM users"
+ohmytool run mysql.query connection=iot-test sql="SELECT id, name, age FROM users" --json
+```
+
+`run` 默认以行数组输出查询结果：第一行是列名，后续行是数据；增加 `--json` 可输出机器可解析的 JSON，也支持 `--format=text|json|table|csv`。
 
 ## 本地联调
 

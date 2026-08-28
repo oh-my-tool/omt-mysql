@@ -1,9 +1,15 @@
 {
   "name": "@oh-my-tool/mysql",
-  "version": "0.2.0",
+  "version": "0.3.1",
   "type": "module",
   "description": "MySQL extension for Oh My Tool (read-only query / schema / explain)",
-  "keywords": ["oh-my-tool", "mysql", "database", "agent", "extension"],
+  "keywords": [
+    "oh-my-tool",
+    "mysql",
+    "database",
+    "agent",
+    "extension"
+  ],
   "homepage": "https://github.com/oh-my-tool/omt-mysql#readme",
   "bugs": {
     "url": "https://github.com/oh-my-tool/omt-mysql/issues"
@@ -15,7 +21,11 @@
   "exports": {
     ".": "./dist/index.js"
   },
-  "files": ["dist", "src", "omt.manifest.json"],
+  "files": [
+    "dist",
+    "src",
+    "omt.manifest.json"
+  ],
   "devDependencies": {
     "@oh-my-tool/sdk": "0.2.0"
   },

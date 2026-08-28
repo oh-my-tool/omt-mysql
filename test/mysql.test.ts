@@ -2,8 +2,10 @@ import { describe, expect, test, beforeEach, afterEach } from "bun:test";
 import type { ToolContext } from "@oh-my-tool/sdk";
 import { ToolError } from "@oh-my-tool/sdk";
 import { query } from "../src/query";
-import { setClientFactory, type SqlClient } from "../src/client";
+import { schema } from "../src/schema";
+import { buildBoundedSql, setClientFactory, type SqlClient } from "../src/client";
 import { assertReadOnly } from "../src/readonly";
+import extension from "../src/index";
 
 const secretStore = {
   get: async (n: string) => (n === "mysql:iot-test" ? "pw123" : undefined),
@@ -34,9 +36,35 @@ describe("assertReadOnly", () => {
   test("rejects multiple statements", () => expect(() => assertReadOnly("SELECT 1; DROP TABLE t")).toThrow(ToolError));
 });
 
+describe("query result conversion", () => {
+  test("derives column names and row arrays from Bun object rows", async () => {
+    const clientModule = await import("../src/client") as typeof import("../src/client") & {
+      toQueryResult?: (rows: unknown[]) => { rows: unknown[][]; columns: string[] };
+    };
+    expect(typeof clientModule.toQueryResult).toBe("function");
+    if (typeof clientModule.toQueryResult !== "function") return;
+
+    expect(clientModule.toQueryResult([
+      { id: 1, name: "Alice", age: 18 },
+      { id: 2, name: "Bob", age: 20 },
+    ])).toEqual({
+      columns: ["id", "name", "age"],
+      rows: [[1, "Alice", 18], [2, "Bob", 20]],
+    });
+  });
+});
+
+describe("query bounds", () => {
+  test("adds a server-side probe row to an unbounded SELECT", () => {
+    expect(buildBoundedSql("SELECT id FROM device", 100)).toBe("SELECT id FROM device LIMIT 101");
+    expect(buildBoundedSql("SELECT id FROM device LIMIT 5", 100)).toBe("SELECT id FROM device LIMIT 5");
+    expect(buildBoundedSql("SHOW TABLES", 100)).toBe("SHOW TABLES");
+  });
+});
+
 describe("mysql.query", () => {
   let closed = false;
-  let seen: { sql: string; params: unknown[]; password: string } | undefined;
+  let seen: { sql: string; params: unknown[]; password: string; options?: unknown } | undefined;
 
   beforeEach(() => {
     closed = false;
@@ -44,9 +72,10 @@ describe("mysql.query", () => {
     setClientFactory(async (config, password): Promise<SqlClient> => {
       seen = { sql: "", params: [], password };
       return {
-        async query(sql: string, params: unknown[]) {
+        async query(sql: string, params: unknown[], options?: unknown) {
           seen!.sql = sql;
           seen!.params = params;
+          seen!.options = options;
           return { rows: [[1, "online"]], columns: ["id", "status"] };
         },
         async close() {
@@ -62,7 +91,7 @@ describe("mysql.query", () => {
 
   test("returns structured rows and columns", async () => {
     const res = await query(ctx(), { connection: "iot-test", sql: "SELECT id FROM device", params: [1] });
-    expect(res.data).toEqual({ rows: [[1, "online"]], columns: ["id", "status"] });
+    expect(res.data).toEqual({ rows: [[1, "online"]], columns: ["id", "status"], truncated: false });
     expect(res.meta).toMatchObject({ returnedRows: 1, connection: "iot-test" });
   });
 
@@ -70,6 +99,35 @@ describe("mysql.query", () => {
     await query(ctx(), { connection: "iot-test", sql: "SELECT id FROM device WHERE id = ?", params: [5] });
     expect(seen!.params).toEqual([5]);
     expect(seen!.password).toBe("pw123");
+  });
+
+  test("passes and enforces query row limits", async () => {
+    const clientRows = [[1], [2], [3]];
+    seen = { sql: "", params: [], password: "" };
+    setClientFactory(async () => ({
+      async query(_sql: string, _params: unknown[], options?: unknown) {
+        seen!.options = options;
+        return { rows: clientRows, columns: ["id"] };
+      },
+      async close() { closed = true; },
+    }));
+    const res = await query(ctx(), { connection: "iot-test", sql: "SELECT id FROM device", maxRows: 2, timeoutMs: 1234 });
+    expect(res.data).toEqual({ rows: [[1], [2]], columns: ["id"], truncated: true });
+    expect(seen!.options).toEqual({ maxRows: 2, timeoutMs: 1234 });
+  });
+
+  test("closes the client and returns TIMEOUT when a query exceeds its deadline", async () => {
+    setClientFactory(async () => ({
+      async query() { return await new Promise<never>(() => {}); },
+      async close() { closed = true; },
+    }));
+    await expect(query(ctx(), { connection: "iot-test", sql: "SELECT 1", timeoutMs: 5 })).rejects.toMatchObject({ code: "TIMEOUT" });
+    expect(closed).toBe(true);
+  });
+
+  test("escapes backticks in schema table identifiers", async () => {
+    await schema(ctx(), { connection: "iot-test", table: "users` WHERE 1=1" });
+    expect(seen!.sql).toBe("SHOW COLUMNS FROM `users`` WHERE 1=1`");
   });
 
   test("closes the client", async () => {
@@ -82,6 +140,12 @@ describe("mysql.query", () => {
     expect(closed).toBe(false);
   });
 
+  test("rejects unsafe statement heads", async () => {
+    for (const sql of ["USE app", "ANALYZE TABLE device", "SELECT * FROM device FOR UPDATE", "SELECT * INTO OUTFILE '/tmp/x' FROM device", "WITH x AS (SELECT 1) DELETE FROM device"]) {
+      await expect(query(ctx(), { connection: "iot-test", sql })).rejects.toThrow(ToolError);
+    }
+  });
+
   test("throws SECRET_MISSING when no secret is configured", async () => {
     const c = ctx();
     c.config = { ...(c.config as any), secret: "mysql:nope" };
@@ -91,5 +155,40 @@ describe("mysql.query", () => {
   test("does not return the password in the result", async () => {
     const res = await query(ctx(), { connection: "iot-test", sql: "SELECT 1" });
     expect(JSON.stringify(res)).not.toContain("pw123");
+  });
+
+  test("rejects non-query read statements", async () => {
+    for (const sql of ["USE app", "ANALYZE TABLE device", "WITH x AS (SELECT 1) DELETE FROM device"]) {
+      await expect(query(ctx(), { connection: "iot-test", sql })).rejects.toThrow(ToolError);
+    }
+  });
+});
+
+describe("mysql.instances", () => {
+  test("lists configured instances without exposing secret names", async () => {
+    const handler = extension.handlers["mysql.instances"];
+    expect(typeof handler).toBe("function");
+    if (typeof handler !== "function") return;
+
+    const res = await handler({
+      toolName: "mysql.instances",
+      logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+      config: {
+        connections: {
+          prod: { environment: "prod", host: "mysql.prod", port: 3306, database: "app", username: "app", secret: "mysql:prod", tls: true },
+          dev: { environment: "dev", host: "mysql.dev", port: 3306, database: "app_dev", username: "root", secret: "", tls: false },
+        },
+      },
+      secrets: secretStore,
+    }, {});
+
+    expect(res.data).toEqual({
+      instances: [
+        { name: "dev", environment: "dev", host: "mysql.dev", port: 3306, database: "app_dev", username: "root", tls: false, secretConfigured: false },
+        { name: "prod", environment: "prod", host: "mysql.prod", port: 3306, database: "app", username: "app", tls: true, secretConfigured: true },
+      ],
+      count: 2,
+    });
+    expect(JSON.stringify(res)).not.toContain("mysql:prod");
   });
 });
