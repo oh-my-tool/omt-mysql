@@ -1,8 +1,20 @@
 {
   "id": "mysql",
   "name": "MySQL",
-  "version": "0.3.2",
-  "sdkVersion": "^0.1.0",
+  "version": "0.3.3",
+  "sdkVersion": "^0.2.0",
+  "connectionSchema": {
+    "type": "object",
+    "required": ["host", "port", "database", "username"],
+    "properties": {
+      "host": { "type": "string" },
+      "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+      "database": { "type": "string" },
+      "username": { "type": "string" },
+      "tls": { "type": "boolean" }
+    }
+  },
+  "connectionCheckTool": "mysql.ping",
   "description": "Query and inspect MySQL databases",
   "keywords": [
     "mysql",

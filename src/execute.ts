@@ -8,13 +8,14 @@ export async function executeReadOnly(
   params: unknown[] = [],
   options: QueryOptions = {},
 ): Promise<QueryResult> {
-  const conn = ctx.config as Record<string, unknown>;
-  const secretName = String(conn.secret ?? "");
-  const password = await ctx.secrets.get(secretName);
+  const config = ctx.config as { settings?: Record<string, unknown>; secrets?: Record<string, string> };
+  const settings = config.settings ?? {};
+  const secretName = config.secrets?.password ?? "";
+  const password = secretName ? await ctx.secrets.get(secretName) : undefined;
   if (!password) {
     throw new ToolError("SECRET_MISSING", "configured MySQL secret is missing");
   }
-  const client = await getClientFactory()({ ...conn, timeoutMs: options.timeoutMs ?? 5000 } as any, password);
+  const client = await getClientFactory()({ ...settings, timeoutMs: options.timeoutMs ?? 5000 } as any, password);
   const timeoutMs = options.timeoutMs ?? 5000;
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {

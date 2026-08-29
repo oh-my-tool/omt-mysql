@@ -4,13 +4,8 @@ export interface MysqlInstancesInput {}
 
 interface InstanceConfig {
   environment?: unknown;
-  host?: unknown;
-  port?: unknown;
-  database?: unknown;
-  username?: unknown;
-  tls?: unknown;
-  secret?: unknown;
-  secretConfigured?: unknown;
+  settings?: unknown;
+  secretsConfigured?: unknown;
 }
 
 export async function instances(ctx: ToolContext, _input: MysqlInstancesInput): Promise<ToolResult> {
@@ -19,19 +14,9 @@ export async function instances(ctx: ToolContext, _input: MysqlInstancesInput): 
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([name, config]) => ({
       name,
-      environment: String(config.environment ?? ""),
-      host: String(config.host ?? ""),
-      port: toPort(config.port),
-      database: String(config.database ?? ""),
-      username: String(config.username ?? ""),
-      ...(config.tls === undefined ? {} : { tls: Boolean(config.tls) }),
-      secretConfigured: config.secretConfigured === undefined
-        ? typeof config.secret === "string" && config.secret.length > 0
-        : Boolean(config.secretConfigured),
+      ...(config.environment === undefined ? {} : { environment: String(config.environment) }),
+      settings: config.settings && typeof config.settings === "object" && !Array.isArray(config.settings) ? config.settings : {},
+      secretsConfigured: config.secretsConfigured && typeof config.secretsConfigured === "object" && !Array.isArray(config.secretsConfigured) ? config.secretsConfigured : {},
     }));
   return { data: { instances: listed, count: listed.length }, meta: { extension: "mysql" } };
-}
-
-function toPort(value: unknown): number {
-  return typeof value === "number" ? value : Number(value ?? 0);
 }

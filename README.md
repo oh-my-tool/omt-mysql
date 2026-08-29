@@ -14,15 +14,19 @@
 ```toml
 [extensions.mysql.connections.local]
 environment = "local"
+
+[extensions.mysql.connections.local.settings]
 host = "127.0.0.1"
 port = 3306
 database = "ohmytool_test"
 username = "root"
-secret = "mysql:local"
 tls = true
+
+[extensions.mysql.connections.local.secrets]
+password = "mysql:local"
 ```
 
-`secret` 只保存密钥名称，不保存密码。设置密码：
+`secrets.password` 只保存密钥引用，不保存密码。设置密码：
 
 ```powershell
 "your-password" | ohmytool secret set mysql:local

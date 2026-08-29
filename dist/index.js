@@ -128,13 +128,14 @@ function isRecord(value) {
 
 // src/execute.ts
 async function executeReadOnly(ctx, sql, params = [], options = {}) {
-  const conn = ctx.config;
-  const secretName = String(conn.secret ?? "");
-  const password = await ctx.secrets.get(secretName);
+  const config = ctx.config;
+  const settings = config.settings ?? {};
+  const secretName = config.secrets?.password ?? "";
+  const password = secretName ? await ctx.secrets.get(secretName) : undefined;
   if (!password) {
     throw new ToolError("SECRET_MISSING", "configured MySQL secret is missing");
   }
-  const client = await getClientFactory()({ ...conn, timeoutMs: options.timeoutMs ?? 5000 }, password);
+  const client = await getClientFactory()({ ...settings, timeoutMs: options.timeoutMs ?? 5000 }, password);
   const timeoutMs = options.timeoutMs ?? 5000;
   let timer;
   const timeout = new Promise((_, reject) => {
@@ -198,18 +199,11 @@ async function instances(ctx, _input) {
   const connections = ctx.config.connections ?? {};
   const listed = Object.entries(connections).sort(([a], [b]) => a.localeCompare(b)).map(([name, config]) => ({
     name,
-    environment: String(config.environment ?? ""),
-    host: String(config.host ?? ""),
-    port: toPort(config.port),
-    database: String(config.database ?? ""),
-    username: String(config.username ?? ""),
-    ...config.tls === undefined ? {} : { tls: Boolean(config.tls) },
-    secretConfigured: config.secretConfigured === undefined ? typeof config.secret === "string" && config.secret.length > 0 : Boolean(config.secretConfigured)
+    ...config.environment === undefined ? {} : { environment: String(config.environment) },
+    settings: config.settings && typeof config.settings === "object" && !Array.isArray(config.settings) ? config.settings : {},
+    secretsConfigured: config.secretsConfigured && typeof config.secretsConfigured === "object" && !Array.isArray(config.secretsConfigured) ? config.secretsConfigured : {}
   }));
   return { data: { instances: listed, count: listed.length }, meta: { extension: "mysql" } };
-}
-function toPort(value) {
-  return typeof value === "number" ? value : Number(value ?? 0);
 }
 
 // src/ping.ts

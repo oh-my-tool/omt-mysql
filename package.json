@@ -1,6 +1,6 @@
 {
   "name": "@oh-my-tool/mysql",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "type": "module",
   "description": "MySQL extension for Oh My Tool (read-only query / schema / explain)",
   "keywords": [
@@ -27,7 +27,7 @@
     "omt.manifest.json"
   ],
   "devDependencies": {
-    "@oh-my-tool/sdk": "0.2.0"
+    "@oh-my-tool/sdk": "0.3.3"
   },
   "omt": {
     "apiVersion": "1",

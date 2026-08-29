@@ -19,12 +19,8 @@ function ctx(): ToolContext {
     logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
     config: {
       environment: "test",
-      host: "h",
-      port: 3306,
-      database: "iot",
-      username: "u",
-      secret: "mysql:iot-test",
-      tls: true,
+      settings: { host: "h", port: 3306, database: "iot", username: "u", tls: true },
+      secrets: { password: "mysql:iot-test" },
     },
     secrets: secretStore,
   };
@@ -152,7 +148,7 @@ describe("mysql.query", () => {
 
   test("throws SECRET_MISSING when no secret is configured", async () => {
     const c = ctx();
-    c.config = { ...(c.config as any), secret: "mysql:nope" };
+    c.config = { ...(c.config as any), secrets: { password: "mysql:nope" } };
     await expect(query(c, { connection: "iot-test", sql: "SELECT 1" })).rejects.toMatchObject({ code: "SECRET_MISSING", message: "configured MySQL secret is missing" });
     await expect(query(c, { connection: "iot-test", sql: "SELECT 1" })).rejects.not.toThrow("mysql:nope");
   });
@@ -180,8 +176,8 @@ describe("mysql.instances", () => {
       logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
       config: {
         connections: {
-          prod: { environment: "prod", host: "mysql.prod", port: 3306, database: "app", username: "app", secret: "mysql:prod", tls: true },
-          dev: { environment: "dev", host: "mysql.dev", port: 3306, database: "app_dev", username: "root", secret: "", tls: false },
+          prod: { environment: "prod", settings: { host: "mysql.prod", port: 3306, database: "app", username: "app", tls: true }, secretsConfigured: { password: true } },
+          dev: { environment: "dev", settings: { host: "mysql.dev", port: 3306, database: "app_dev", username: "root", tls: false }, secretsConfigured: {} },
         },
       },
       secrets: secretStore,
@@ -189,8 +185,8 @@ describe("mysql.instances", () => {
 
     expect(res.data).toEqual({
       instances: [
-        { name: "dev", environment: "dev", host: "mysql.dev", port: 3306, database: "app_dev", username: "root", tls: false, secretConfigured: false },
-        { name: "prod", environment: "prod", host: "mysql.prod", port: 3306, database: "app", username: "app", tls: true, secretConfigured: true },
+        { name: "dev", environment: "dev", settings: { host: "mysql.dev", port: 3306, database: "app_dev", username: "root", tls: false }, secretsConfigured: {} },
+        { name: "prod", environment: "prod", settings: { host: "mysql.prod", port: 3306, database: "app", username: "app", tls: true }, secretsConfigured: { password: true } },
       ],
       count: 2,
     });
