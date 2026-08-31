@@ -62,7 +62,7 @@ async function bunClientFactory(config: ConnectionLike, password: string): Promi
 
   return {
     async query(sql: string, params: unknown[], options: QueryOptions = {}) {
-      const boundedSql = addSelectLimit(sql, options.maxRows);
+      const boundedSql = buildBoundedSql(sql, options.maxRows);
       const rawRows = await db.unsafe(boundedSql, ...params);
       return toQueryResult(rawRows as unknown[]);
     },

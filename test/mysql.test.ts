@@ -1,4 +1,5 @@
 import { describe, expect, test, beforeEach, afterEach } from "bun:test";
+import { readFileSync } from "node:fs";
 import type { ToolContext } from "@oh-my-tool/sdk";
 import { ToolError } from "@oh-my-tool/sdk";
 import { query } from "../src/query";
@@ -59,6 +60,51 @@ describe("query bounds", () => {
     expect(buildBoundedSql("SELECT id FROM device", 100)).toBe("SELECT id FROM device LIMIT 101");
     expect(buildBoundedSql("SELECT id FROM device LIMIT 5", 100)).toBe("SELECT id FROM device LIMIT 5");
     expect(buildBoundedSql("SHOW TABLES", 100)).toBe("SHOW TABLES");
+  });
+});
+
+describe("bundled client", () => {
+  test("executes the bounded SQL helper through the bundled query path", async () => {
+    const bundle = readFileSync(new URL("../dist/index.js", import.meta.url), "utf8");
+    expect(bundle).toContain("function buildBoundedSql");
+    expect(bundle).not.toContain("addSelectLimit");
+
+    const originalSql = (Bun as any).SQL;
+    let seenSql = "";
+    class FakeSql {
+      constructor(_options: unknown) {}
+
+      async unsafe(sql: string, ..._params: unknown[]) {
+        seenSql = sql;
+        return [{ id: 1 }, { id: 2 }, { id: 3 }];
+      }
+
+      async close() {}
+    }
+
+    (Bun as any).SQL = FakeSql;
+    try {
+      const bundled = await import(`../dist/index.js?regression=${Date.now()}`) as any;
+      const handler = bundled.default.handlers["mysql.query"];
+      const result = await handler({
+        toolName: "mysql.query",
+        logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+        config: {
+          settings: { host: "h", port: 3306, database: "db", username: "u", tls: false },
+          secrets: { password: "mysql:test" },
+        },
+        secrets: { get: async () => "pw" },
+      }, { connection: "test", sql: "SELECT id FROM device", maxRows: 2 });
+
+      expect(seenSql).toBe("SELECT id FROM device LIMIT 3");
+      expect(result.data).toEqual({
+        rows: [[1], [2]],
+        columns: ["id"],
+        truncated: true,
+      });
+    } finally {
+      (Bun as any).SQL = originalSql;
+    }
   });
 });
 

@@ -1,17 +1,34 @@
 {
   "id": "mysql",
   "name": "MySQL",
-  "version": "0.3.3",
+  "version": "0.3.4",
   "sdkVersion": "^0.2.0",
   "connectionSchema": {
     "type": "object",
-    "required": ["host", "port", "database", "username"],
+    "required": [
+      "host",
+      "port",
+      "database",
+      "username"
+    ],
     "properties": {
-      "host": { "type": "string" },
-      "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
-      "database": { "type": "string" },
-      "username": { "type": "string" },
-      "tls": { "type": "boolean" }
+      "host": {
+        "type": "string"
+      },
+      "port": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 65535
+      },
+      "database": {
+        "type": "string"
+      },
+      "username": {
+        "type": "string"
+      },
+      "tls": {
+        "type": "boolean"
+      }
     }
   },
   "connectionCheckTool": "mysql.ping",

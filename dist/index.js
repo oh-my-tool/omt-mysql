@@ -113,7 +113,7 @@ async function bunClientFactory(config, password) {
   });
   return {
     async query(sql, params, options = {}) {
-      const boundedSql = addSelectLimit(sql, options.maxRows);
+      const boundedSql = buildBoundedSql(sql, options.maxRows);
       const rawRows = await db.unsafe(boundedSql, ...params);
       return toQueryResult(rawRows);
     },
@@ -121,6 +121,14 @@ async function bunClientFactory(config, password) {
       await db.close();
     }
   };
+}
+function buildBoundedSql(sql, maxRows) {
+  if (maxRows === undefined || maxRows < 1)
+    return sql;
+  const trimmed = sql.trim().replace(/;\s*$/, "");
+  if (!/^(select|with)\b/i.test(trimmed) || /\blimit\b/i.test(trimmed))
+    return sql;
+  return `${trimmed} LIMIT ${Math.trunc(maxRows) + 1}`;
 }
 function isRecord(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
