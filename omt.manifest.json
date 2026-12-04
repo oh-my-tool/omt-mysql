@@ -1,7 +1,7 @@
 {
   "id": "mysql",
   "name": "MySQL",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "sdkVersion": "^0.2.0",
   "connectionSchema": {
     "type": "object",
@@ -74,6 +74,10 @@
           },
           "params": {
             "type": "array"
+          },
+          "confirmationToken": {
+            "type": "string",
+            "description": "One-time confirmation token returned for this exact dangerous write after the user approves"
           },
           "timeoutMs": {
             "type": "integer",

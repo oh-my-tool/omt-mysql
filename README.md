@@ -59,7 +59,18 @@ allowWrites = true
 skipDangerousConfirmation = false
 ```
 
-`allowWrites` 默认为 `false`；`skipDangerousConfirmation` 默认为 `false`。普通插入和可识别的简单结构新增无需确认；更新、删除、覆盖式写入及危险结构变更需要在终端输入 `YES`。无法确认时拒绝执行。配置跳过确认不会绕过写入授权或数据库账号权限。
+`allowWrites` 默认为 `false`；`skipDangerousConfirmation` 默认为 `false`。普通插入和可识别的简单结构新增无需确认；更新、删除、覆盖式写入及危险结构变更需要二阶段确认。首次调用不会执行 SQL，而是在 `data` 返回 `status: "confirmation_required"`、`confirmationToken`、`expiresAt`，以及供用户审核的 `connection`、`environment`、`sql`、`params` 和 `risk`。客户端/Agent 应向用户清楚展示这些请求细节，再由用户通过 OMP ask、其他平台 UI 或人工方式决定是否继续；扩展只验证后续请求是否与原请求一致，无法证明或验证是否真的有人批准。
+
+用户批准后，二次调用需原样重复请求，并附上首次返回的 `confirmationToken`。令牌单次有效、5 分钟过期，并绑定 connection、environment、SQL、params、目标连接设置及 timeout；请求被修改、令牌过期或重放都会拒绝执行。确认令牌不保存 SQL 或参数明文。设置 `skipDangerousConfirmation = true` 可跳过二阶段确认，但不会绕过写入授权或数据库账号权限。
+
+```json
+{
+  "connection": "local",
+  "sql": "DELETE FROM example WHERE id = ?",
+  "params": [42],
+  "confirmationToken": "<首次调用返回的 token>"
+}
+```
 
 ```sh
 echo '{"connection":"local","sql":"INSERT INTO example (id) VALUES (?)","params":[42]}' | ohmytool run mysql.execute --stdin --json

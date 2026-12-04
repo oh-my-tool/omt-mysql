@@ -1,13 +1,14 @@
 import { ToolError, type ToolContext, type ToolResult } from "@oh-my-tool/sdk";
 import { getClientFactory, type ConnectionLike } from "./client";
 import { classifyWriteSql } from "./write-sql";
-import { confirmDangerousWrite } from "./confirm";
+import { createConfirmation, consumeConfirmation } from "./confirm";
 
 interface WriteInput {
   connection: string;
   sql: string;
   params?: unknown[];
   timeoutMs?: number;
+  confirmationToken?: string;
 }
 
 export async function execute(ctx: ToolContext, input: WriteInput): Promise<ToolResult> {
@@ -19,8 +20,33 @@ export async function execute(ctx: ToolContext, input: WriteInput): Promise<Tool
   }
   const risk = classifyWriteSql(input.sql);
   if (risk === "dangerous" && settings.skipDangerousConfirmation !== true) {
-    const accepted = await confirmDangerousWrite({ connection: input.connection, environment: config.environment, sql: input.sql });
-    if (!accepted) throw new ToolError("CONFIRMATION_REQUIRED", "dangerous write was not confirmed; no SQL was executed");
+    const binding = {
+      connection: input.connection,
+      environment: config.environment,
+      settings,
+      secretReference: config.secrets?.password ?? "",
+      sql: input.sql,
+      params: input.params ?? [],
+      timeoutMs: input.timeoutMs ?? 5000,
+    };
+    if (input.confirmationToken === undefined) {
+      const confirmation = await createConfirmation(binding);
+      return {
+        data: {
+          status: "confirmation_required",
+          ...confirmation,
+          connection: input.connection,
+          environment: config.environment,
+          sql: input.sql,
+          params: input.params ?? [],
+          risk,
+          message: "No SQL was executed. Ask the user to confirm, then repeat this exact request with confirmationToken.",
+        },
+      };
+    }
+    if (!await consumeConfirmation(input.confirmationToken, binding)) {
+      throw new ToolError("CONFIRMATION_INVALID", "confirmation is invalid, expired, already used, or does not match the request; no SQL was executed");
+    }
   }
   const secretName = config.secrets?.password ?? "";
   const password = secretName ? await ctx.secrets.get(secretName) : undefined;

@@ -536,56 +536,107 @@ function classifyWriteSql(sql) {
 }
 
 // src/confirm.ts
-import { createReadStream, createWriteStream, openSync } from "fs";
-import { createInterface } from "readline";
-import { isatty } from "tty";
-function isConfirmationAccepted(answer) {
-  return answer.trim() === "YES";
+import { createHash, randomBytes } from "crypto";
+import { link, mkdir, open, readFile, readdir, rename, rmdir, rm, unlink } from "fs/promises";
+import { homedir } from "os";
+import { join } from "path";
+var TOKEN_PATTERN = /^[a-f0-9]{64}$/;
+var CONFIRMATION_TTL_MS = 5 * 60 * 1000;
+function confirmationDirectory() {
+  return join(process.env.OH_MY_TOOL_HOME || join(homedir(), ".oh-my-tool"), "confirmations");
 }
-async function confirmDangerousWrite({ connection, environment, sql }) {
-  const inputDevice = process.platform === "win32" ? "\\\\.\\CONIN$" : "/dev/tty";
-  const outputDevice = process.platform === "win32" ? "\\\\.\\CONOUT$" : "/dev/tty";
-  let input;
-  let output;
-  let terminal;
-  let streamFailed = false;
+function canonicalize(value, seen = new Set) {
+  if (value === null)
+    return "null";
+  if (typeof value === "string")
+    return JSON.stringify(value);
+  if (typeof value === "boolean")
+    return value ? "true" : "false";
+  if (typeof value === "number" && Number.isFinite(value))
+    return String(value);
+  if (Array.isArray(value)) {
+    if (seen.has(value))
+      throw new TypeError("Invalid confirmation binding");
+    seen.add(value);
+    const result = `[${value.map((item) => canonicalize(item, seen)).join(",")}]`;
+    seen.delete(value);
+    return result;
+  }
+  if (typeof value === "object" && value !== null && Object.getPrototypeOf(value) === Object.prototype) {
+    if (seen.has(value))
+      throw new TypeError("Invalid confirmation binding");
+    seen.add(value);
+    const result = `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalize(value[key], seen)}`).join(",")}}`;
+    seen.delete(value);
+    return result;
+  }
+  throw new TypeError("Invalid confirmation binding");
+}
+function bindingHash(binding) {
+  return createHash("sha256").update(canonicalize(binding)).digest("hex");
+}
+async function cleanExpiredConfirmations(directory) {
+  const entries = await readdir(directory, { withFileTypes: true });
+  await Promise.all(entries.filter((entry) => entry.isFile() && TOKEN_PATTERN.test(entry.name)).map(async ({ name }) => {
+    const file = join(directory, name);
+    try {
+      const record = JSON.parse(await readFile(file, "utf8"));
+      if (typeof record === "object" && record !== null && "hash" in record && "expiresAt" in record && typeof record.hash === "string" && /^[a-f0-9]{64}$/.test(record.hash) && typeof record.expiresAt === "string" && Date.parse(record.expiresAt) <= Date.now()) {
+        await unlink(file).catch(() => {});
+      }
+    } catch {}
+  }));
+}
+async function createConfirmation(binding) {
+  const hash = bindingHash(binding);
+  const expiresAt = new Date(Date.now() + CONFIRMATION_TTL_MS).toISOString();
+  const token = randomBytes(32).toString("hex");
+  const directory = confirmationDirectory();
+  await mkdir(directory, { recursive: true, mode: 448 });
+  await cleanExpiredConfirmations(directory);
+  const file = join(directory, token);
+  const handle = await open(file, "wx", 384);
   try {
-    input = createReadStream(inputDevice, { fd: openSync(inputDevice, "r") });
-    output = createWriteStream(outputDevice, { fd: openSync(outputDevice, "w") });
-    const onStreamError = () => {
-      streamFailed = true;
-      terminal?.close();
-    };
-    input.on("error", onStreamError);
-    output.on("error", onStreamError);
-    if (streamFailed || !isatty(input.fd))
+    await handle.writeFile(JSON.stringify({ hash, expiresAt }), "utf8");
+  } catch (error) {
+    await handle.close();
+    await unlink(file).catch(() => {});
+    throw error;
+  }
+  await handle.close();
+  return { confirmationToken: token, expiresAt };
+}
+async function consumeConfirmation(token, binding) {
+  if (typeof token !== "string" || !TOKEN_PATTERN.test(token))
+    return false;
+  const dir = confirmationDirectory();
+  const file = join(dir, token);
+  const claimDir = join(dir, `.${token}.${randomBytes(16).toString("hex")}.claim`);
+  let claimed = false;
+  let claimFile;
+  try {
+    await mkdir(claimDir, { mode: 448 });
+    claimed = true;
+    claimFile = join(claimDir, token);
+    await rename(file, claimFile);
+    const stored = JSON.parse(await readFile(claimFile, "utf8"));
+    if (typeof stored !== "object" || stored === null || !("hash" in stored) || !("expiresAt" in stored))
       return false;
-    output.write(`
-DANGEROUS MYSQL WRITE
-Connection: ${connection}
-Environment: ${environment}
-SQL:
-${sql}
-Type YES to execute, or anything else to cancel: `);
-    terminal = createInterface({ input, output, terminal: true });
-    return await new Promise((resolve) => {
-      let settled = false;
-      const finish = (accepted) => {
-        if (settled)
-          return;
-        settled = true;
-        resolve(accepted);
-      };
-      terminal.once("SIGINT", () => finish(false));
-      terminal.once("close", () => finish(false));
-      terminal.question("", (answer) => finish(isConfirmationAccepted(answer)));
-    });
+    const record = stored;
+    if (typeof record.hash !== "string" || !/^[a-f0-9]{64}$/.test(record.hash) || typeof record.expiresAt !== "string" || !Number.isFinite(Date.parse(record.expiresAt)) || Date.parse(record.expiresAt) <= Date.now())
+      return false;
+    if (record.hash !== bindingHash(binding)) {
+      await link(claimFile, file).catch(() => {});
+      return false;
+    }
+    return true;
   } catch {
     return false;
   } finally {
-    terminal?.close();
-    input?.destroy();
-    output?.destroy();
+    if (claimFile)
+      await rm(claimFile, { force: true }).catch(() => {});
+    if (claimed)
+      await rmdir(claimDir).catch(() => {});
   }
 }
 
@@ -600,9 +651,33 @@ async function execute(ctx, input) {
   }
   const risk = classifyWriteSql(input.sql);
   if (risk === "dangerous" && settings.skipDangerousConfirmation !== true) {
-    const accepted = await confirmDangerousWrite({ connection: input.connection, environment: config.environment, sql: input.sql });
-    if (!accepted)
-      throw new ToolError("CONFIRMATION_REQUIRED", "dangerous write was not confirmed; no SQL was executed");
+    const binding = {
+      connection: input.connection,
+      environment: config.environment,
+      settings,
+      secretReference: config.secrets?.password ?? "",
+      sql: input.sql,
+      params: input.params ?? [],
+      timeoutMs: input.timeoutMs ?? 5000
+    };
+    if (input.confirmationToken === undefined) {
+      const confirmation = await createConfirmation(binding);
+      return {
+        data: {
+          status: "confirmation_required",
+          ...confirmation,
+          connection: input.connection,
+          environment: config.environment,
+          sql: input.sql,
+          params: input.params ?? [],
+          risk,
+          message: "No SQL was executed. Ask the user to confirm, then repeat this exact request with confirmationToken."
+        }
+      };
+    }
+    if (!await consumeConfirmation(input.confirmationToken, binding)) {
+      throw new ToolError("CONFIRMATION_INVALID", "confirmation is invalid, expired, already used, or does not match the request; no SQL was executed");
+    }
   }
   const secretName = config.secrets?.password ?? "";
   const password = secretName ? await ctx.secrets.get(secretName) : undefined;

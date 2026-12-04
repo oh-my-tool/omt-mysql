@@ -1,10 +1,25 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ToolContext } from "@oh-my-tool/sdk";
 import { getClientFactory, setClientFactory } from "../src/client";
 import { execute } from "../src/write";
 
 const originalFactory = getClientFactory();
-afterEach(() => setClientFactory(originalFactory));
+let previousHome: string | undefined;
+let testHome: string;
+beforeEach(() => {
+  previousHome = process.env.OH_MY_TOOL_HOME;
+  testHome = mkdtempSync(join(tmpdir(), "omt-mysql-write-"));
+  process.env.OH_MY_TOOL_HOME = testHome;
+});
+afterEach(() => {
+  setClientFactory(originalFactory);
+  rmSync(testHome, { recursive: true, force: true });
+  if (previousHome === undefined) delete process.env.OH_MY_TOOL_HOME;
+  else process.env.OH_MY_TOOL_HOME = previousHome;
+});
 
 function context(settings: Record<string, unknown> = {}, environment = "test"): ToolContext {
   return {
@@ -37,14 +52,73 @@ describe("mysql.execute", () => {
     expect(closed).toBe(true);
   });
 
-  test("allows an explicitly configured dangerous write without a prompt", async () => {
+  test("requires confirmation before a dangerous write, then executes once with its token", async () => {
+    const executions: unknown[][] = [];
+    setClientFactory(async () => ({
+      async query() { return { rows: [], columns: [] }; },
+      async execute(sql, params) { executions.push([sql, params]); return { affectedRows: 1 }; },
+      async close() {},
+    }));
+    const input = { connection: "test", sql: "DELETE FROM items WHERE id = ?", params: [42], timeoutMs: 1234 };
+    const first = await execute(context({ allowWrites: true }), input);
+    expect(first.data).toMatchObject({
+      status: "confirmation_required",
+      connection: "test",
+      environment: "test",
+      sql: input.sql,
+      params: [42],
+      risk: "dangerous",
+    });
+    expect(first.data.confirmationToken).toEqual(expect.any(String));
+    expect(Date.parse(first.data.expiresAt as string)).toBeGreaterThan(Date.now());
+    expect(executions).toEqual([]);
+
+    const result = await execute(context({ allowWrites: true }), { ...input, confirmationToken: first.data.confirmationToken as string });
+    expect(result.data).toEqual({ affectedRows: 1 });
+    expect(executions).toEqual([[input.sql, [42]]]);
+  });
+
+  test("rejects a changed request and a replayed token without executing", async () => {
     let called = false;
     setClientFactory(async () => ({
       async query() { return { rows: [], columns: [] }; },
       async execute() { called = true; return { affectedRows: 1 }; },
       async close() {},
     }));
-    await execute(context({ allowWrites: true, skipDangerousConfirmation: true }), { connection: "test", sql: "DELETE FROM items WHERE id = ?", params: [42] });
+    const input = { connection: "test", sql: "DELETE FROM items WHERE id = ?", params: [42], timeoutMs: 1234 };
+    const changedSecret = context({ allowWrites: true });
+    changedSecret.config.secrets = { password: "mysql:other" };
+    const mutations = [
+      [context({ allowWrites: true }), { ...input, sql: "DELETE FROM items WHERE id = 43" }],
+      [context({ allowWrites: true }), { ...input, params: [43] }],
+      [context({ allowWrites: true }), { ...input, connection: "other" }],
+      [context({ allowWrites: true, host: "other" }), input],
+      [context({ allowWrites: true }, "local"), input],
+      [changedSecret, input],
+      [context({ allowWrites: true }), { ...input, timeoutMs: 1235 }],
+    ] as const;
+    for (const [changedContext, changedInput] of mutations) {
+      const first = await execute(context({ allowWrites: true }), input);
+      await expect(execute(changedContext, { ...changedInput, confirmationToken: first.data.confirmationToken as string })).rejects.toMatchObject({ code: "CONFIRMATION_INVALID" });
+    }
+    expect(called).toBe(false);
+
+    const first = await execute(context({ allowWrites: true }), input);
+    const token = first.data.confirmationToken as string;
+    await execute(context({ allowWrites: true }), { ...input, confirmationToken: token });
+    await expect(execute(context({ allowWrites: true }), { ...input, confirmationToken: token })).rejects.toMatchObject({ code: "CONFIRMATION_INVALID" });
+    expect(called).toBe(true);
+  });
+
+  test("allows an explicitly configured dangerous write without confirmation", async () => {
+    let called = false;
+    setClientFactory(async () => ({
+      async query() { return { rows: [], columns: [] }; },
+      async execute() { called = true; return { affectedRows: 1 }; },
+      async close() {},
+    }));
+    const result = await execute(context({ allowWrites: true, skipDangerousConfirmation: true }), { connection: "test", sql: "DELETE FROM items WHERE id = ?", params: [42] });
+    expect(result.data).toEqual({ affectedRows: 1 });
     expect(called).toBe(true);
   });
 
