@@ -71,11 +71,13 @@ describe("bundled client", () => {
 
     const originalSql = (Bun as any).SQL;
     let seenSql = "";
+    let seenParams: unknown;
     class FakeSql {
       constructor(_options: unknown) {}
 
-      async unsafe(sql: string, ..._params: unknown[]) {
+      async unsafe(sql: string, params: unknown) {
         seenSql = sql;
+        seenParams = params;
         return [{ id: 1 }, { id: 2 }, { id: 3 }];
       }
 
@@ -94,9 +96,10 @@ describe("bundled client", () => {
           secrets: { password: "mysql:test" },
         },
         secrets: { get: async () => "pw" },
-      }, { connection: "test", sql: "SELECT id FROM device", maxRows: 2 });
+      }, { connection: "test", sql: "SELECT id FROM device WHERE id = ?", params: [42], maxRows: 2 });
 
-      expect(seenSql).toBe("SELECT id FROM device LIMIT 3");
+      expect(seenSql).toBe("SELECT id FROM device WHERE id = ? LIMIT 3");
+      expect(seenParams).toEqual([42]);
       expect(result.data).toEqual({
         rows: [[1], [2]],
         columns: ["id"],

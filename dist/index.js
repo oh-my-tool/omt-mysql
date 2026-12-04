@@ -114,7 +114,7 @@ async function bunClientFactory(config, password) {
   return {
     async query(sql, params, options = {}) {
       const boundedSql = buildBoundedSql(sql, options.maxRows);
-      const rawRows = await db.unsafe(boundedSql, ...params);
+      const rawRows = await db.unsafe(boundedSql, params);
       return toQueryResult(rawRows);
     },
     async close() {
