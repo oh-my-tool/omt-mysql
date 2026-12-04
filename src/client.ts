@@ -11,9 +11,15 @@ export interface QueryResult {
   rows: unknown[][];
   columns: string[];
 }
+export interface WriteResult {
+  affectedRows?: number | bigint;
+  lastInsertRowid?: number | bigint;
+}
+
 
 export interface SqlClient {
   query(sql: string, params: unknown[], options?: QueryOptions): Promise<QueryResult>;
+  execute(sql: string, params: unknown[]): Promise<WriteResult>;
   close(): Promise<void>;
 }
 
@@ -65,6 +71,13 @@ async function bunClientFactory(config: ConnectionLike, password: string): Promi
       const boundedSql = buildBoundedSql(sql, options.maxRows);
       const rawRows = await db.unsafe(boundedSql, params);
       return toQueryResult(rawRows as unknown[]);
+    },
+    async execute(sql: string, params: unknown[]) {
+      const result = await db.unsafe(sql, params);
+      return {
+        affectedRows: result.affectedRows,
+        lastInsertRowid: result.lastInsertRowid,
+      };
     },
     async close() {
       await db.close();

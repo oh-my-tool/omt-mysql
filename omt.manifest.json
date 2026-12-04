@@ -1,7 +1,7 @@
 {
   "id": "mysql",
   "name": "MySQL",
-  "version": "0.3.5",
+  "version": "0.4.0",
   "sdkVersion": "^0.2.0",
   "connectionSchema": {
     "type": "object",
@@ -28,6 +28,12 @@
       },
       "tls": {
         "type": "boolean"
+      },
+      "allowWrites": {
+        "type": "boolean"
+      },
+      "skipDangerousConfirmation": {
+        "type": "boolean"
       }
     }
   },
@@ -42,6 +48,41 @@
     "表结构"
   ],
   "tools": [
+    {
+      "name": "mysql.execute",
+      "description": "Execute a single authorized MySQL write or schema change",
+      "keywords": [
+        "write",
+        "insert",
+        "update",
+        "delete",
+        "ddl"
+      ],
+      "risk": "write",
+      "inputSchema": {
+        "type": "object",
+        "required": [
+          "connection",
+          "sql"
+        ],
+        "properties": {
+          "connection": {
+            "type": "string"
+          },
+          "sql": {
+            "type": "string"
+          },
+          "params": {
+            "type": "array"
+          },
+          "timeoutMs": {
+            "type": "integer",
+            "default": 5000,
+            "maximum": 30000
+          }
+        }
+      }
+    },
     {
       "name": "mysql.instances",
       "description": "列出已配置的 MySQL 实例（不连接 MySQL）",

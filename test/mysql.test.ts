@@ -127,6 +127,9 @@ describe("mysql.query", () => {
           seen!.options = options;
           return { rows: [[1, "online"]], columns: ["id", "status"] };
         },
+        async execute() {
+          return {};
+        },
         async close() {
           closed = true;
         },

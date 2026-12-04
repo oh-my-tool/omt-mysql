@@ -2,7 +2,7 @@
 
 独立 MySQL 能力扩展仓库（Oh My Tool）。
 
-- 只读：`mysql.instances` / `mysql.ping` / `mysql.query` / `mysql.schema` / `mysql.explain`
+- 只读：`mysql.instances` / `mysql.ping` / `mysql.query` / `mysql.schema` / `mysql.explain`；写入：`mysql.execute`。
 - 契约：`omt.manifest.json` 声明 `sdkVersion`，Core 安装/发现时做 SDK 版本兼容校验。
 - 依赖：`@oh-my-tool/sdk`；发布包会将运行时 bundle 自包含，无需在 Core 的扩展目录中额外安装 SDK。
 - 测试：`npm test`（handler 逻辑，注入 mock client）。
@@ -49,6 +49,24 @@ ohmytool run mysql.query connection=iot-test sql="SELECT id, name, age FROM user
 ```
 
 `run` 默认以行数组输出查询结果：第一行是列名，后续行是数据；增加 `--json` 可输出机器可解析的 JSON，也支持 `--format=text|json|table|csv`。
+## 写入
+
+`mysql.execute` 默认禁用；仅允许显式标记为 `local` 或 `test` 的连接启用。生产数据库变更必须使用现有审批流程。
+
+```toml
+[extensions.mysql.connections.local.settings]
+allowWrites = true
+skipDangerousConfirmation = false
+```
+
+`allowWrites` 默认为 `false`；`skipDangerousConfirmation` 默认为 `false`。普通插入和可识别的简单结构新增无需确认；更新、删除、覆盖式写入及危险结构变更需要在终端输入 `YES`。无法确认时拒绝执行。配置跳过确认不会绕过写入授权或数据库账号权限。
+
+```sh
+echo '{"connection":"local","sql":"INSERT INTO example (id) VALUES (?)","params":[42]}' | ohmytool run mysql.execute --stdin --json
+```
+
+仅支持单条可安全分类的语句；无法识别的语句会被拒绝。写入超时或连接中断时，数据库可能已经执行，不要自动重试，先检查实际状态。扩展不提供持久化审计日志。
+
 
 ## 本地联调
 
